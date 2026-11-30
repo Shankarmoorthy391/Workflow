@@ -1099,16 +1099,40 @@ async def process_jobs(data: list, Request):
                             Request, bid
                         )
                         if isinstance(full, dict):
-                            merged = (
-                                HelperFunctionController.merge_import_housing_from_booking(
-                                    ho, full
+                            # Already linked in Preview/Save: keep house fields (incl. billing);
+                            # only refresh exclusive charges. Full merge when newly matched by HBL.
+                            already_linked = ho.get("booking_id") not in (None, "")
+                            if already_linked:
+                                rates = full.get("rate_details")
+                                if isinstance(rates, list) and len(rates) > 0:
+                                    ho["mbl_charges"] = (
+                                        HelperFunctionController.map_mbl_charges_from_rate_details(
+                                            rates
+                                        )
+                                    )
+                                else:
+                                    ho["mbl_charges"] = []
+                                ho["booking_id"] = bid
+                                if full.get("shipment_code") not in (None, ""):
+                                    ho["booking_shipment_code"] = str(
+                                        full.get("shipment_code") or ""
+                                    )
+                                housing_list[i] = ho
+                                print(
+                                    f"[Job] Housing charges refreshed | booking_id={bid} | "
+                                    f"charges={len(ho.get('mbl_charges') or [])}"
                                 )
-                            )
-                            housing_list[i] = merged
-                            print(
-                                f"[Job] Housing merged from booking | booking_id={bid} | "
-                                f"charges={len(merged.get('mbl_charges') or [])}"
-                            )
+                            else:
+                                merged = (
+                                    HelperFunctionController.merge_import_housing_from_booking(
+                                        ho, full
+                                    )
+                                )
+                                housing_list[i] = merged
+                                print(
+                                    f"[Job] Housing merged from booking | booking_id={bid} | "
+                                    f"charges={len(merged.get('mbl_charges') or [])}"
+                                )
                         else:
                             # Keep payload house; stamp booking_id; exclusive empty charges
                             ho["booking_id"] = bid

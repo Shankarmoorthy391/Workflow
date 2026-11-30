@@ -817,6 +817,60 @@ class HelperFunctionController:
         return HelperFunctionController._enrich_incomplete_haz_cargo_rows(result, booking)
 
     @staticmethod
+    def _resolve_billing_customer_from_booking(booking: dict) -> dict:
+        """
+        Prefer booking billing_*; fall back to main customer when billing FK empty.
+        Code is UI/select value; id + name sync to job-create API.
+        """
+        if not isinstance(booking, dict):
+            return {
+                "billing_customer_id": None,
+                "billing_customer_code": "",
+                "billing_customer_name": "",
+                "billing_customer_address": "",
+                "billing_customer_email": "",
+            }
+        has_billing = booking.get("billing_customer_id") not in (None, "")
+        id_raw = (
+            booking.get("billing_customer_id")
+            if has_billing
+            else booking.get("customer_id")
+        )
+        try:
+            billing_id = int(id_raw) if id_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            billing_id = None
+        if has_billing:
+            code = HelperFunctionController._first_nonempty(
+                booking.get("billing_customer_code_read"),
+                booking.get("billing_customer_code"),
+            )
+            name = booking.get("billing_customer_name") or ""
+            address = HelperFunctionController._first_nonempty(
+                booking.get("billing_customer_address"),
+                booking.get("billing_customer_address_text"),
+            )
+            email = booking.get("billing_customer_email") or ""
+        else:
+            code = HelperFunctionController._first_nonempty(
+                booking.get("customer_code_read"),
+                booking.get("customer_code"),
+            )
+            name = booking.get("customer_name") or ""
+            address = HelperFunctionController._first_nonempty(
+                booking.get("customer_address"),
+                booking.get("customer_address_text"),
+            )
+            email = booking.get("customer_email") or ""
+        return {
+            "billing_customer_id": billing_id,
+            "billing_customer_code": str(code or "").strip(),
+            "billing_customer_name": str(name or "").strip(),
+            "billing_customer_address": str(address or "").strip(),
+            "billing_customer_email": str(email or "").strip(),
+        }
+
+    @staticmethod
     def build_ocean_housing_fields_from_booking(booking: dict) -> dict:
         """
         Scalar / list house fields from IMPORT booking (mirrors FE buildOceanHousing
@@ -861,15 +915,9 @@ class HelperFunctionController:
             "forwarder_name": booking.get("forwarder_name") or "",
             "forwarder_address": booking.get("forwarder_address") or "",
             "forwarder_email": booking.get("forwarder_email") or "",
-            "billing_customer_id": booking.get("billing_customer_id")
-            if booking.get("billing_customer_id") not in (None, "")
-            else None,
-            "billing_customer_name": booking.get("billing_customer_name") or "",
-            "billing_customer_address": HelperFunctionController._first_nonempty(
-                booking.get("billing_customer_address"),
-                booking.get("billing_customer_address_text"),
-            ) or "",
-            "billing_customer_email": booking.get("billing_customer_email") or "",
+            **HelperFunctionController._resolve_billing_customer_from_booking(
+                booking
+            ),
             "shipper_name": HelperFunctionController._first_nonempty(
                 booking.get("shipper_name"), booking.get("customer_name")
             ) or "",
@@ -959,6 +1007,8 @@ class HelperFunctionController:
         if not isinstance(ho, dict):
             return
         ho.pop("booking_shipment_code", None)
+        # Select value for Preview; job-create uses billing_customer_id + name
+        ho.pop("billing_customer_code", None)
         charges = ho.get("mbl_charges")
         if isinstance(charges, list):
             for ch in charges:
